@@ -1,0 +1,81 @@
+// main.go
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"time"
+)
+
+func main() {
+	noOpen := flag.Bool("no-open", false, "list discovered URLs without opening in browser")
+	timeout := flag.Int("timeout", 3, "probe timeout in seconds")
+	flag.Parse()
+
+	probeDuration := time.Duration(*timeout) * time.Second
+
+	// Phase 1: Discover candidate IPs
+	var allHosts []Host
+	hostnameMap := map[string]string{} // IP -> hostname
+
+	// Tailscale peers
+	tsHosts := discoverTailscalePeers()
+	for _, h := range tsHosts {
+		hostnameMap[h.IP] = h.Hostname
+	}
+	allHosts = append(allHosts, tsHosts...)
+
+	// Local subnets
+	localHosts, _ := discoverLocalSubnets()
+	allHosts = append(allHosts, localHosts...)
+
+	// Deduplicate by IP
+	seen := map[string]bool{}
+	var unique []Host
+	for _, h := range allHosts {
+		if !seen[h.IP] {
+			seen[h.IP] = true
+			if h.Hostname == "" {
+				h.Hostname = hostnameMap[h.IP]
+			}
+			unique = append(unique, h)
+		}
+	}
+
+	if len(unique) == 0 {
+		fmt.Println("No hosts to scan.")
+		os.Exit(0)
+	}
+
+	// Phase 2: Probe
+	found := probeHosts(unique, probeDuration, nil)
+
+	if len(found) == 0 {
+		fmt.Println("\nNo Proxmox instances found.")
+		os.Exit(0)
+	}
+
+	// Phase 3: Output
+	fmt.Printf("\nFound %d Proxmox instance(s):\n", len(found))
+	var urls []string
+	for _, h := range found {
+		url := fmt.Sprintf("https://%s:8006", h.IP)
+		if h.Hostname != "" {
+			fmt.Printf("  %s  (%s)\n", url, h.Hostname)
+		} else {
+			fmt.Printf("  %s\n", url)
+		}
+		urls = append(urls, url)
+	}
+
+	if *noOpen {
+		return
+	}
+
+	fmt.Printf("\nOpening %d URL(s) in browser...\n", len(urls))
+	for _, url := range urls {
+		exec.Command("open", url).Start()
+	}
+}
