@@ -7,13 +7,16 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"strings"
 )
 
+// Host represents a discovered network host.
 type Host struct {
 	IP       string
 	Hostname string
 }
 
+// tailscaleStatus mirrors the JSON from "tailscale status --json".
 type tailscaleStatus struct {
 	Self struct {
 		TailscaleIPs []string `json:"TailscaleIPs"`
@@ -26,6 +29,7 @@ type tailscaleStatus struct {
 	} `json:"Peer"`
 }
 
+// parseTailscaleStatus unmarshals tailscale status JSON and returns discovered hosts.
 func parseTailscaleStatus(data []byte) []Host {
 	var status tailscaleStatus
 	if err := json.Unmarshal(data, &status); err != nil {
@@ -53,6 +57,7 @@ func parseTailscaleStatus(data []byte) []Host {
 	return hosts
 }
 
+// findTailscaleCLI locates the tailscale CLI binary on the system.
 func findTailscaleCLI() string {
 	appPath := "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
 	if _, err := os.Stat(appPath); err == nil {
@@ -66,6 +71,7 @@ func findTailscaleCLI() string {
 	return ""
 }
 
+// discoverTailscalePeers queries the Tailscale daemon and returns all known peers.
 func discoverTailscalePeers() []Host {
 	cli := findTailscaleCLI()
 	if cli == "" {
@@ -81,10 +87,11 @@ func discoverTailscalePeers() []Host {
 	}
 
 	hosts := parseTailscaleStatus(output)
-	fmt.Printf("Scanning Tailscale peers... found %d peers\n", len(hosts))
+	fmt.Printf("Scanning Tailscale peers... found %d hosts\n", len(hosts))
 	return hosts
 }
 
+// discoverLocalSubnets enumerates local network interfaces and returns hosts for each subnet.
 func discoverLocalSubnets() ([]Host, []string) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
@@ -144,7 +151,7 @@ func discoverLocalSubnets() ([]Host, []string) {
 		}
 	}
 
-	fmt.Printf("Scanning local subnets... found %d subnets (%s)\n", len(subnetNames), joinStrings(subnetNames))
+	fmt.Printf("Scanning local subnets... found %d subnets (%s)\n", len(subnetNames), strings.Join(subnetNames, ", "))
 	return hosts, subnetNames
 }
 
@@ -161,15 +168,4 @@ func incrementIP(ip net.IP) {
 			break
 		}
 	}
-}
-
-func joinStrings(ss []string) string {
-	result := ""
-	for i, s := range ss {
-		if i > 0 {
-			result += ", "
-		}
-		result += s
-	}
-	return result
 }
