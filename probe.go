@@ -22,7 +22,10 @@ func probeHost(addr string, timeout time.Duration, client *http.Client) bool {
 			},
 		}
 	} else {
-		client.Timeout = timeout
+		// Shallow copy to avoid mutating the caller's client (race-safe)
+		c := *client
+		c.Timeout = timeout
+		client = &c
 	}
 
 	resp, err := client.Get("https://" + addr)

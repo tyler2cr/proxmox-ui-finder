@@ -14,6 +14,11 @@ func main() {
 	timeout := flag.Int("timeout", 3, "probe timeout in seconds")
 	flag.Parse()
 
+	if *timeout <= 0 {
+		fmt.Fprintln(os.Stderr, "Error: --timeout must be a positive integer")
+		os.Exit(1)
+	}
+
 	probeDuration := time.Duration(*timeout) * time.Second
 
 	// Phase 1: Discover candidate IPs
@@ -76,6 +81,8 @@ func main() {
 
 	fmt.Printf("\nOpening %d URL(s) in browser...\n", len(urls))
 	for _, url := range urls {
-		exec.Command("open", url).Start()
+		if err := exec.Command("open", url).Start(); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: failed to open %s: %v\n", url, err)
+		}
 	}
 }
