@@ -4,8 +4,10 @@ package main
 import (
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
+	"sort"
 	"time"
 )
 
@@ -61,6 +63,16 @@ func main() {
 		fmt.Println("\nNo Proxmox instances found.")
 		os.Exit(0)
 	}
+
+	// Sort results by IP for consistent output
+	sort.Slice(found, func(i, j int) bool {
+		ipI := net.ParseIP(found[i].IP)
+		ipJ := net.ParseIP(found[j].IP)
+		if ipI == nil || ipJ == nil {
+			return found[i].IP < found[j].IP
+		}
+		return string(ipI) < string(ipJ)
+	})
 
 	// Phase 3: Output
 	fmt.Printf("\nFound %d Proxmox instance(s):\n", len(found))

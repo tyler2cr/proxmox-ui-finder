@@ -45,6 +45,14 @@ func probeHost(addr string, timeout time.Duration, client *http.Client) bool {
 
 // probeHosts probes all hosts concurrently and returns those running Proxmox.
 func probeHosts(hosts []Host, timeout time.Duration, client *http.Client) []Host {
+	if client == nil {
+		client = &http.Client{
+			Transport: &http.Transport{
+				TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+			},
+		}
+	}
+
 	var (
 		mu    sync.Mutex
 		found []Host

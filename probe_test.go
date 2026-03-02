@@ -41,7 +41,7 @@ func TestProbeHost_NotProxmox(t *testing.T) {
 
 func TestProbeHost_Timeout(t *testing.T) {
 	ts := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(5 * time.Second)
+		time.Sleep(2 * time.Second)
 	}))
 	defer ts.Close()
 
