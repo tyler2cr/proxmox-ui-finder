@@ -49,6 +49,8 @@ func probeHosts(hosts []Host, timeout time.Duration, client *http.Client) []Host
 		sem   = make(chan struct{}, 50)
 	)
 
+	fmt.Printf("Probing %d hosts on port 8006...\n", len(hosts))
+
 	for _, h := range hosts {
 		wg.Add(1)
 		go func(host Host) {
@@ -70,6 +72,5 @@ func probeHosts(hosts []Host, timeout time.Duration, client *http.Client) []Host
 	}
 
 	wg.Wait()
-	fmt.Printf("Probing %d hosts on port 8006...\n", len(hosts))
 	return found
 }
