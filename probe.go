@@ -57,7 +57,7 @@ func probeHosts(hosts []Host, timeout time.Duration, client *http.Client) []Host
 		mu    sync.Mutex
 		found []Host
 		wg    sync.WaitGroup
-		sem   = make(chan struct{}, 50)
+		sem   = make(chan struct{}, 256)
 	)
 
 	fmt.Printf("Probing %d hosts on port 8006...\n", len(hosts))

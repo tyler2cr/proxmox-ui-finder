@@ -26,17 +26,20 @@ type tailscaleStatus struct {
 		TailscaleIPs []string `json:"TailscaleIPs"`
 		HostName     string   `json:"HostName"`
 		Online       bool     `json:"Online"`
+		AllowedIPs   []string `json:"AllowedIPs"`
 	} `json:"Peer"`
 }
 
-// parseTailscaleStatus unmarshals tailscale status JSON and returns discovered hosts.
-func parseTailscaleStatus(data []byte) []Host {
+// parseTailscaleStatus unmarshals tailscale status JSON and returns discovered peer hosts
+// and any routed subnets advertised by subnet routers.
+func parseTailscaleStatus(data []byte) ([]Host, []string) {
 	var status tailscaleStatus
 	if err := json.Unmarshal(data, &status); err != nil {
-		return nil
+		return nil, nil
 	}
 
 	var hosts []Host
+	var routedSubnets []string
 
 	if len(status.Self.TailscaleIPs) > 0 {
 		hosts = append(hosts, Host{
@@ -52,8 +55,52 @@ func parseTailscaleStatus(data []byte) []Host {
 				Hostname: peer.HostName,
 			})
 		}
+
+		// Collect routed subnets from AllowedIPs (skip Tailscale CGNAT and IPv6)
+		for _, cidr := range peer.AllowedIPs {
+			if strings.Contains(cidr, ":") {
+				continue // skip IPv6
+			}
+			ip, _, err := net.ParseCIDR(cidr)
+			if err != nil {
+				continue
+			}
+			ipv4 := ip.To4()
+			if ipv4 == nil {
+				continue
+			}
+			// Skip Tailscale CGNAT range (100.64.0.0/10)
+			if ipv4[0] == 100 && ipv4[1] >= 64 && ipv4[1] <= 127 {
+				continue
+			}
+			routedSubnets = append(routedSubnets, cidr)
+		}
 	}
 
+	return hosts, routedSubnets
+}
+
+// enumerateSubnet returns all host IPs in a CIDR range.
+func enumerateSubnet(cidr string) []Host {
+	_, ipNet, err := net.ParseCIDR(cidr)
+	if err != nil {
+		return nil
+	}
+
+	ones, bits := ipNet.Mask.Size()
+	if ones == 0 || bits == 0 {
+		return nil
+	}
+
+	// Skip subnets larger than /16
+	if ones < 16 {
+		return nil
+	}
+
+	var hosts []Host
+	for ip := cloneIP(ipNet.IP.Mask(ipNet.Mask)); ipNet.Contains(ip); incrementIP(ip) {
+		hosts = append(hosts, Host{IP: ip.String()})
+	}
 	return hosts
 }
 
@@ -71,7 +118,8 @@ func findTailscaleCLI() string {
 	return ""
 }
 
-// discoverTailscalePeers queries the Tailscale daemon and returns all known peers.
+// discoverTailscalePeers queries the Tailscale daemon and returns all known peers
+// plus hosts enumerated from routed subnets advertised by subnet routers.
 func discoverTailscalePeers() []Host {
 	cli := findTailscaleCLI()
 	if cli == "" {
@@ -86,9 +134,21 @@ func discoverTailscalePeers() []Host {
 		return nil
 	}
 
-	hosts := parseTailscaleStatus(output)
-	fmt.Printf("Scanning Tailscale peers... found %d hosts\n", len(hosts))
-	return hosts
+	peerHosts, routedSubnets := parseTailscaleStatus(output)
+	fmt.Printf("Scanning Tailscale peers... found %d peers\n", len(peerHosts))
+
+	var allHosts []Host
+	allHosts = append(allHosts, peerHosts...)
+
+	if len(routedSubnets) > 0 {
+		fmt.Printf("Scanning Tailscale routed subnets... found %d subnets (%s)\n",
+			len(routedSubnets), strings.Join(routedSubnets, ", "))
+		for _, cidr := range routedSubnets {
+			allHosts = append(allHosts, enumerateSubnet(cidr)...)
+		}
+	}
+
+	return allHosts
 }
 
 // discoverLocalSubnets enumerates local network interfaces and returns hosts for each subnet.
